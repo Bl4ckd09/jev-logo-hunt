@@ -10,4 +10,4 @@ I also checked Jev's image yes/no scores on 1,840 labelled tiles. Below 0.7 the 
 
 Post 3 (reply):
 
-Two lessons. My first test logos sat in a small black square, and without it upright hits fell from 10/10 to 6/10. Upside-down logos were 0/5 until I asked about each tile twice, as-is and turned 180 degrees: 5/5. Code, every version and the charts: <repo link>
+Two lessons. My first test logos sat in a small black square, and without it upright hits fell from 10/10 to 6/10. Upside-down logos were 0/5 until I asked about each tile twice, as-is and turned 180 degrees: 5/5. Code, every version and the charts: github.com/Bl4ckd09/jev-logo-hunt
