@@ -1,0 +1,167 @@
+{
+ "tries": [
+  {
+   "try": 0,
+   "angle": 79,
+   "scale": 0.96,
+   "runs": [
+    {
+     "beaten": false,
+     "dist": 8.6,
+     "pick": [
+      210,
+      287
+     ],
+     "p": 0.76
+    }
+   ]
+  },
+  {
+   "try": 1,
+   "angle": 134,
+   "scale": 0.96,
+   "runs": [
+    {
+     "beaten": false,
+     "dist": 1.7,
+     "pick": [
+      939,
+      339
+     ],
+     "p": 0.81
+    }
+   ]
+  },
+  {
+   "try": 2,
+   "angle": 18,
+   "scale": 0.94,
+   "runs": [
+    {
+     "beaten": false,
+     "dist": 2.6,
+     "pick": [
+      244,
+      629
+     ],
+     "p": 0.84
+    }
+   ]
+  },
+  {
+   "try": 3,
+   "angle": 98,
+   "scale": 0.88,
+   "runs": [
+    {
+     "beaten": false,
+     "dist": 8.7,
+     "pick": [
+      526,
+      442
+     ],
+     "p": 0.8
+    }
+   ]
+  },
+  {
+   "try": 4,
+   "angle": 215,
+   "scale": 0.89,
+   "runs": [
+    {
+     "beaten": false,
+     "dist": 0.9,
+     "pick": [
+      1210,
+      458
+     ],
+     "p": 0.86
+    }
+   ]
+  },
+  {
+   "try": 5,
+   "angle": 75,
+   "scale": 0.83,
+   "runs": [
+    {
+     "beaten": false,
+     "dist": 4.3,
+     "pick": [
+      1119,
+      438
+     ],
+     "p": 0.8
+    }
+   ]
+  },
+  {
+   "try": 6,
+   "angle": 196,
+   "scale": 0.93,
+   "runs": [
+    {
+     "beaten": false,
+     "dist": 1.7,
+     "pick": [
+      1361,
+      648
+     ],
+     "p": 0.84
+    }
+   ]
+  },
+  {
+   "try": 7,
+   "angle": 39,
+   "scale": 0.93,
+   "runs": [
+    {
+     "beaten": false,
+     "dist": 3.6,
+     "pick": [
+      1233,
+      846
+     ],
+     "p": 0.77
+    }
+   ]
+  },
+  {
+   "try": 8,
+   "angle": 300,
+   "scale": 0.81,
+   "runs": [
+    {
+     "beaten": true,
+     "dist": 1129.3,
+     "pick": [
+      458,
+      816
+     ],
+     "p": 0.62
+    },
+    {
+     "beaten": true,
+     "dist": 1111.2,
+     "pick": [
+      368,
+      563
+     ],
+     "p": 0.63
+    },
+    {
+     "beaten": true,
+     "dist": 1111.7,
+     "pick": [
+      367,
+      560
+     ],
+     "p": 0.64
+    }
+   ]
+  }
+ ],
+ "cost_usd": 0.09164509200000003
+}

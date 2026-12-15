@@ -1,8 +1,29 @@
 # jev-logo-hunt
 
-Finds the TypeSafe logo hidden among ~1,500 pink icons, using only Jev (TypeSafe's System One model) to look.
+Find the TypeSafe logo in a wall of ~1,500 pink icons using only Jev, then test how far that holds up.
 
 ![found](found-zoom.png)
+
+## Findings
+
+1. **Jev finds the logo on the challenge image** at (1187, 615) in about 6 s for under 1 cent, and two runs agree.
+2. **Jev's image yes/no answers rank well, but the scale is shifted.** Over 1,840 labelled answers, everything Jev scored below 0.7 held the logo 0 to 6% of the time. Everything scored 0.7 to 0.8 held it 70% of the time, and 0.8 and up held it every time. Read 0.7 as the line, not 0.5.
+3. **My first eval was inflated by my own editing artifact.** I pasted test logos inside a small black square. On walls without that square, upright hits fell from 9-10 out of 10 to 6 out of 10.
+4. **A logo turned 180 degrees is almost never found** (0 of 5 on clean walls), and a hide-and-search loop beat Jev on its first clean try.
+
+## Challenge: a wall Jev cannot solve
+
+`camo/wall.png` is the original challenge with the real logo removed and put back somewhere else, turned and resized, in place of an existing icon. Jev searched it 3 times and picked a wrong icon every time (`camo/jev-pick.png` circles its picks).
+
+The answer is fixed in advance:
+
+```
+sha256 7a081ac6bf240a547f0e455d23bf3ccb4afd10b4363b3ff05707d456d6376035
+```
+
+When I post `answer.json`, check it with `printf %s "$(cat answer.json)" | shasum -a 256`.
+
+## How the search works
 
 ```bash
 pip install pillow
@@ -11,52 +32,52 @@ TYPESAFE_API_KEY=... python3 hunt.py challenge.jpg favicon.png
 # 198366 input tokens, $0.0083, 5.6 s
 ```
 
-## How it works
+The icons are about 25 px wide, so one Box on the whole image is a long shot. The script narrows the search in two passes:
 
-The icons are about 25 px wide, so asking for one Box on the whole image is a long shot. The script narrows the search in two passes instead:
+1. **Screen:** cut the image into 40 overlapping 280 px tiles and enlarge each 3x. Each tile gets one request with a Noul ("does this tile contain the logo?", with the logo as a picture inside the question) and a Box ("where is it?").
+2. **Verify:** crop a close-up around the Box of the 6 best tiles and ask the Noul again. The highest close-up wins and goes into `found.png`. Every score is in `trace.json`.
 
-1. **Screen:** Cut the image into 40 overlapping 280 px tiles and enlarge each 3x. Each tile gets one request with two questions: a Noul ("does this tile contain the logo?", with the logo itself as a picture inside the question) and a Box ("where is it?"). Both answers come back from the same request, so the Box needs no extra call.
-2. **Verify:** Take the 6 tiles with the highest Noul, crop a close-up around each tile's Box, and ask the Noul again on the close-up. On the close-up the logo scored 0.83, and the next best icon scored 0.67.
-3. **Draw:** The best verified box goes into `found.png`. Every score is written to `trace.json`.
+The reference picture shows the logo in its real colours and as pink outlines at 0, 90, 180 and 270 degrees.
 
-The reference picture shows the logo five times: once in its real colours, then recoloured as pink lines on black to match the puzzle, turned 0, 90, 180 and 270 degrees. The question asks Jev to match the shape at any of those rotations, not the colour.
+## Eval: 25 synthetic walls
 
-## Results on the challenge image
+`eval_walls.py` removes the real logo and puts it back at a known spot on 20 walls (10 upright, 5 at 90 degrees, 5 at 180 degrees) and leaves it out of 5. A hit means the predicted centre is within 20 px of the logo. The seed is fixed, so every version saw the same spots.
 
-The first two runs used an upright-only reference (commit `08af66e`).
+| | v1: upright ref, square seam | v2: rotated refs, square seam | v3: rotated refs, clean swap |
+|---|---|---|---|
+| upright found | 10/10 | 9/10 | 6/10 |
+| 90 degrees found | 4/5 | 4/5 | 5/5 |
+| 180 degrees found | 0/5 | 1/5 | 0/5 |
+| hits / false alarms at p >= 0.7 | 13/20 / 0/5 | 14/20 / 1/5 | 11/20 / 0/5 |
+| cost per wall | $0.0057 | $0.0083 | $0.0083 |
 
-| run | screen p | verify p | runner-up verify p | cost | time |
-|---|---|---|---|---|---|
-| 1 | 0.76 | 0.83 | 0.67 | $0.0057 | 6.5 s |
-| 2 | 0.75 | 0.78 | 0.68 | $0.0057 | 7.5 s |
+In v1 and v2 each test logo sat inside a black square that cut into its neighbours. v3 swaps out exactly one existing icon (`calib.place`), so nothing marks the spot. The drop from v2 to v3 is how much the square was giving away.
 
-Both runs landed on the same icon. The screen pass alone already ranks it first. The verify pass widens the gap.
+## Calibration: is Jev's 0.8 really 80%?
 
-## Does it work beyond this one image?
+`calib.py` runs the search on 40 new clean walls (30 with the logo at 0/90/180/270 degrees, 10 without). Every Noul gets a true label: 1 when its tile or crop holds the logo's centre.
 
-One correct answer could be luck, so `eval_walls.py` builds 25 test walls from the challenge image. It blacks out the real logo, then pastes it back at a random known spot on 20 walls (10 upright, 5 turned 90 degrees, 5 turned 180 degrees) and leaves it out of 5 walls. A hit means the predicted centre is within 20 px of where the logo went. The seed is fixed, so both versions saw the same walls.
+![reliability](calib/reliability.png)
 
-| | v1: upright reference | v2: rotated references |
+| Jev's p | tile answers | logo there | close-up answers | logo there |
+|---|---|---|---|---|
+| 0.1-0.5 | 889 | 0.3% | 108 | 3% |
+| 0.5-0.6 | 413 | 2% | 33 | 6% |
+| 0.6-0.7 | 249 | 6% | 53 | 6% |
+| 0.7-0.8 | 43 | 70% | 37 | 70% |
+| 0.8-0.9 | 6 | 100% | 9 | 100% |
+
+The curve is a step, not a diagonal. As a ranking it is useful: a tile holding the logo outscores an empty tile 94% of the time (AUC 0.94). As a probability it is off by a wide margin below 0.7 (ECE 0.44 for tiles, 0.33 for close-ups). This is one task with small icons, on a feature TypeSafe labels "dreamer-ready", so it says nothing about Jev on text.
+
+## Files
+
+| file | what it does | cost |
 |---|---|---|
-| upright found | 10/10 | 9/10 (one miss at 21 px) |
-| 90 degrees found | 4/5 | 4/5 |
-| 180 degrees found | 0/5 | 1/5 |
-| hits / false alarms at verify p >= 0.7 | 13/20 / 0/5 | 14/20 / 1/5 |
-| highest verify p with no logo present | 0.69 | 0.70 |
-| cost per wall | $0.0057 | $0.0083 |
-| eval cost (25 walls) | $0.14 | $0.21 |
+| `hunt.py` | the search, `find()` reusable | $0.008 per image |
+| `eval_walls.py` | 25-wall eval, `--self-test` without API calls | $0.21 |
+| `calib.py` | reliability check on 40 walls, `--self-test` | $0.33 |
+| `camo.py` | hide the logo until Jev misses 3 runs in a row | $0.03 to $0.25 |
 
-What this shows:
+Older results are kept: `eval/summary-v1-upright-ref.md`, `eval/summary-v2-rotated-ref-boxseam.md`, `calib/v1-boxseam/`, `camo/v1-boxseam/`.
 
-- Upright logos were found on 19 of 20 runs across both versions, and a 0.7 threshold let v1 say "not here" on all 5 walls without the logo.
-- A logo turned 180 degrees is mostly missed. Adding rotated views to the reference moved that from 0/5 to 1/5 and cost 45% more per run. A better reference alone does not fix it at this icon size.
-- The margin is thin. On the real challenge the logo scores 0.76 to 0.83, and the best no-logo wall scores 0.69 to 0.70. Five negative walls is a small sample, so treat 0.7 as a starting point.
-
-Raw rows are in `eval/results.json` (v2) and `eval/results-v1-upright-ref.json` (v1).
-
-## Notes
-
-- Jev rejects any image with a side under 280 px, so the reference is 1540 x 300 and the verify crops are padded to squares.
-- `python3 eval_walls.py --self-test` checks the wall builder and the scoring with no API calls.
-- Images and Box need the `TypeSafe-Danger-Zone-Images: true` header.
-- 46 requests, run 8 at a time. Standard library HTTP plus Pillow, no SDK.
+Notes: Jev rejects images with a side under 280 px, and images and Box need the `TypeSafe-Danger-Zone-Images: true` header. Standard library HTTP plus Pillow, no SDK.

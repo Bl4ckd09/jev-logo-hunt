@@ -39,10 +39,9 @@ def make_walls(base: Image.Image, n_pos: int = 20, n_neg: int = 5):
             x, y = rng.randint(40, W - 40 - p.width), rng.randint(40, H - 40 - p.height)
             if abs(x - LOGO_BOX[0]) > 120 or abs(y - LOGO_BOX[1]) > 120:
                 break
-        wall = blank.copy()
-        wall.paste((0, 0, 0), (x - 3, y - 3, x + p.width + 3, y + p.height + 3))
-        wall.paste(p, (x, y))
-        walls.append({"id": f"pos{i:02d}", "angle": angle, "truth": [x + p.width / 2, y + p.height / 2], "img": wall})
+        from calib import place                            # seamless swap of an existing icon (lazy: avoids an import cycle)
+        wall, truth = place(blank, patch, x + p.width // 2, y + p.height // 2, angle)
+        walls.append({"id": f"pos{i:02d}", "angle": angle, "truth": truth, "img": wall})
     for i in range(n_neg):
         walls.append({"id": f"neg{i:02d}", "angle": None, "truth": None, "img": blank})
     return walls
