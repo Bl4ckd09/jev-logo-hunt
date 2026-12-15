@@ -81,17 +81,17 @@ def base_and_patch():
     return blank, patch
 
 
-def walls():
-    rng = random.Random(SEED)
+def walls(seed: int = SEED, n_pos: int = N_POS, n_neg: int = N_NEG):
+    rng = random.Random(seed)
     blank, patch = base_and_patch()
     W, H = blank.size
     out = []
-    for i in range(N_POS):
+    for i in range(n_pos):
         angle = rng.choice([0, 90, 180, 270])
         x, y = rng.randint(60, W - 100), rng.randint(60, H - 100)
         img, truth = place(blank, patch, x, y, angle)
         out.append({"id": f"pos{i:02d}", "angle": angle, "truth": truth, "img": img})
-    out += [{"id": f"neg{i:02d}", "angle": None, "truth": None, "img": blank} for i in range(N_NEG)]
+    out += [{"id": f"neg{i:02d}", "angle": None, "truth": None, "img": blank} for i in range(n_neg)]
     return out
 
 

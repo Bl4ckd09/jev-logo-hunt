@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Fix Jev's shifted image scale: learn p -> real rate on the 40 calibration walls,
+then check the fix on 20 walls it has never seen.
+
+    python3 recal.py --fit-only      # fit on calib/results.json, no API calls
+    TYPESAFE_API_KEY=... python3 recal.py    # also run 20 new walls (~$0.17) and score the fix
+
+Two fixes are compared against raw Jev:
+- isotonic: a step function that only goes up, fitted with pool-adjacent-violators
+- logistic: Platt scaling, sigmoid(a * p + b), fitted with Newton steps
+Both are tiny and need nothing but the standard library.
+"""
+
+import json
+import math
+import os
+import sys
+from bisect import bisect_left
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import calib
+import hunt
+
+OUT = Path("calib")
+HOLDOUT_SEED, HOLDOUT_POS, HOLDOUT_NEG = 23, 15, 5
+
+
+def fit_isotonic(pairs):
+    """Pool adjacent violators. Returns (upper p of each block, rate of each block)."""
+    blocks = []                                    # [sum_y, n, max_p]
+    for p, y in sorted(pairs):
+        blocks.append([y, 1, p])
+        while len(blocks) > 1 and blocks[-2][0] / blocks[-2][1] >= blocks[-1][0] / blocks[-1][1]:
+            y2, n2, p2 = blocks.pop()
+            blocks[-1][0] += y2
+            blocks[-1][1] += n2
+            blocks[-1][2] = p2
+    return [b[2] for b in blocks], [b[0] / b[1] for b in blocks]
+
+
+def apply_isotonic(model, p):
+    edges, rates = model                           # first block whose top p reaches p
+    return rates[min(bisect_left(edges, p), len(rates) - 1)]
+
+
+def fit_logistic(pairs, steps=50):
+    a, b = 1.0, 0.0
+    for _ in range(steps):                         # Newton's method on log loss
+        ga = gb = haa = hab = hbb = 0.0
+        for p, y in pairs:
+            q = 1 / (1 + math.exp(-(a * p + b)))
+            w = q * (1 - q)
+            ga += (q - y) * p
+            gb += q - y
+            haa += w * p * p
+            hab += w * p
+            hbb += w
+        det = haa * hbb - hab * hab + 1e-12
+        a -= (hbb * ga - hab * gb) / det
+        b -= (haa * gb - hab * ga) / det
+    return a, b
+
+
+def apply_logistic(model, p):
+    a, b = model
+    return 1 / (1 + math.exp(-(a * p + b)))
+
+
+def scores(pairs):
+    rows, ece, brier = calib.reliability(pairs)
+    return {"ece": round(ece, 3), "brier": round(brier, 4)}
+
+
+def fit(train):
+    return {stage: {"isotonic": fit_isotonic(pairs), "logistic": fit_logistic(pairs)}
+            for stage, pairs in train.items()}
+
+
+def load(path):
+    r = json.load(open(path))
+    return {"tile": [tuple(x) for w in r for x in w["screen"]],
+            "close-up": [tuple(x) for w in r for x in w["verify"]]}
+
+
+def evaluate(models, test):
+    out = {}
+    for stage, pairs in test.items():
+        m = models[stage]
+        out[stage] = {
+            "n": len(pairs), "base_rate": round(sum(y for _, y in pairs) / len(pairs), 3),
+            "raw": scores(pairs),
+            "isotonic": scores([(apply_isotonic(m["isotonic"], p), y) for p, y in pairs]),
+            "logistic": scores([(apply_logistic(m["logistic"], p), y) for p, y in pairs]),
+        }
+    return out
+
+
+def holdout(key):
+    ref = {"ref-logo": {"type": "image", "format": "png", "data_base64": hunt.b64(hunt.reference("favicon.png"))}}
+    ws = calib.walls(HOLDOUT_SEED, HOLDOUT_POS, HOLDOUT_NEG)
+
+    def run(w):
+        t = hunt.find(w["img"], ref, key, log=lambda *_: None)
+        s, v = calib.label_rows(t, w["truth"])
+        return {"id": w["id"], "angle": w["angle"], "screen": s, "verify": v, "cost": t["cost_usd"]}
+
+    with ThreadPoolExecutor(3) as pool:
+        res = list(pool.map(run, ws))
+    json.dump(res, open(OUT / "holdout-results.json", "w"))
+    return res
+
+
+def main():
+    train = load(OUT / "results.json")
+    models = fit(train)
+    table = {stage: {"isotonic_steps": [[round(e, 3), round(r, 3)] for e, r in zip(*m["isotonic"])],
+                     "logistic_a_b": [round(v, 3) for v in m["logistic"]]} for stage, m in models.items()}
+    json.dump(table, open(OUT / "recal.json", "w"), indent=1)
+    lines = ["# Recalibrating Jev's image scale", "",
+             "Fitted on the 40 walls in calib/results.json. "]
+    for stage, t in table.items():
+        lines.append(f"- {stage}: logistic a, b = {t['logistic_a_b']}. Isotonic steps (upper p, rate): {t['isotonic_steps']}")
+    lines += ["", "Fit set (in-sample):", "", "```", json.dumps(evaluate(models, train), indent=1), "```"]
+    if "--fit-only" not in sys.argv:
+        key = os.environ.get("TYPESAFE_API_KEY") or sys.exit("TYPESAFE_API_KEY is not set")
+        res = holdout(key)
+        test = {"tile": [tuple(x) for w in res for x in w["screen"]],
+                "close-up": [tuple(x) for w in res for x in w["verify"]]}
+        ev = evaluate(models, test)
+        lines += ["", f"Holdout: {HOLDOUT_POS} new walls with the logo, {HOLDOUT_NEG} without, seed {HOLDOUT_SEED}. "
+                  f"Cost ${sum(r['cost'] for r in res):.3f}.", "",
+                  "| stage | answers | base rate | ECE raw | ECE isotonic | ECE logistic | Brier raw | Brier isotonic | Brier logistic |",
+                  "|---|---|---|---|---|---|---|---|---|"]
+        for stage, e in ev.items():
+            lines.append(f"| {stage} | {e['n']} | {e['base_rate']} | {e['raw']['ece']} | {e['isotonic']['ece']} | "
+                         f"{e['logistic']['ece']} | {e['raw']['brier']} | {e['isotonic']['brier']} | {e['logistic']['brier']} |")
+        rel = {"tile Noul": calib.reliability([(apply_isotonic(models['tile']['isotonic'], p), y) for p, y in test['tile']])[0],
+               "close-up Noul": calib.reliability([(apply_isotonic(models['close-up']['isotonic'], p), y) for p, y in test['close-up']])[0]}
+        calib.chart(rel, OUT / "reliability-recal-holdout.png")
+    (OUT / "recal.md").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+def self_test():
+    iso = fit_isotonic([(0.1, 0), (0.2, 0), (0.6, 0), (0.65, 1), (0.7, 1), (0.8, 1)])
+    assert apply_isotonic(iso, 0.05) == 0 and apply_isotonic(iso, 0.9) == 1
+    assert all(a <= b for a, b in zip(iso[1], iso[1][1:])), "isotonic must not go down"
+    lg = fit_logistic([(0.2, 0)] * 50 + [(0.8, 1)] * 50)
+    assert apply_logistic(lg, 0.8) > 0.9 and apply_logistic(lg, 0.2) < 0.1
+    print("self-test ok")
+
+
+if __name__ == "__main__":
+    self_test() if "--self-test" in sys.argv else main()

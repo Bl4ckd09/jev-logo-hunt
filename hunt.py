@@ -101,8 +101,21 @@ def tiles(w: int, h: int):
     return [(x, y, x + TILE, y + TILE) for y in sorted(set(ys)) for x in sorted(set(xs))]
 
 
-def find(img: Image.Image, ref: dict, key: str, log=print) -> dict:
-    """Screen tiles, verify the top ones, return the trace with the best box under 'best'."""
+def unrotate(bx: dict, angle: int) -> dict:
+    """Map a Box found on a view turned `angle` degrees (PIL, counter-clockwise) back to the
+    unturned view. All edges are fractions of the view size."""
+    l, t, r, b = bx["left"], bx["top"], bx["right"], bx["bottom"]
+    return {0: {"left": l, "top": t, "right": r, "bottom": b},
+            90: {"left": 1 - b, "top": l, "right": 1 - t, "bottom": r},
+            180: {"left": 1 - r, "top": 1 - b, "right": 1 - l, "bottom": 1 - t},
+            270: {"left": t, "top": 1 - r, "right": b, "bottom": 1 - l}}[angle % 360]
+
+
+def find(img: Image.Image, ref: dict, key: str, log=print, tta=(0,)) -> dict:
+    """Screen tiles, verify the top ones, return the trace with the best box under 'best'.
+
+    tta: also ask about each view turned by these angles and keep the highest answer, so a
+    logo that is upside down in the wall is upright in one of the views."""
     W, H = img.size
     trace = {"image": [W, H], "tile": TILE, "stride": STRIDE, "screen": [], "verify": []}
     tokens = 0
@@ -110,16 +123,23 @@ def find(img: Image.Image, ref: dict, key: str, log=print) -> dict:
 
     # 1. Screen every tile: Noul + Box in one request.
     def screen(rect):
-        view = img.crop(rect).resize((TILE * UPSCALE, TILE * UPSCALE), Image.LANCZOS)
-        assets = {**ref, "tile-view": {"type": "image", "format": "png", "data_base64": b64(view)}}
-        r = ask({"view": "tile-view"}, questions(True), assets, key)
-        a = r["answers"]
-        bx = a["where"]["box"]
-        tw, th = rect[2] - rect[0], rect[3] - rect[1]
-        full = [rect[0] + bx["left"] * tw, rect[1] + bx["top"] * th,
-                rect[0] + bx["right"] * tw, rect[1] + bx["bottom"] * th]
-        return {"tile": rect, "p": a["has_logo"]["noul"], "box": [round(v, 1) for v in full],
-                "box_conf": a["where"].get("confidence"), "tokens": r["usage"]["input_tokens"]}
+        base = img.crop(rect).resize((TILE * UPSCALE, TILE * UPSCALE), Image.LANCZOS)
+        best_row, spent = None, 0
+        for angle in tta:
+            view = base.rotate(angle)
+            assets = {**ref, "tile-view": {"type": "image", "format": "png", "data_base64": b64(view)}}
+            r = ask({"view": "tile-view"}, questions(True), assets, key)
+            spent += r["usage"]["input_tokens"]
+            a = r["answers"]
+            bx = unrotate(a["where"]["box"], angle)
+            tw, th = rect[2] - rect[0], rect[3] - rect[1]
+            full = [rect[0] + bx["left"] * tw, rect[1] + bx["top"] * th,
+                    rect[0] + bx["right"] * tw, rect[1] + bx["bottom"] * th]
+            row = {"tile": rect, "p": a["has_logo"]["noul"], "box": [round(v, 1) for v in full],
+                   "box_conf": a["where"].get("confidence"), "angle": angle}
+            if best_row is None or row["p"] > best_row["p"]:
+                best_row = row
+        return {**best_row, "tokens": spent}
 
     with ThreadPoolExecutor(8) as pool:
         for row in pool.map(screen, tiles(W, H)):
@@ -135,11 +155,14 @@ def find(img: Image.Image, ref: dict, key: str, log=print) -> dict:
         half = max(r_ - l + 2 * mw, b - t + 2 * mh) / 2       # square crop: API needs both sides >= 280
         cx, cy = (l + r_) / 2, (t + b) / 2
         rect = (max(0, int(cx - half)), max(0, int(cy - half)), min(W, int(cx + half)), min(H, int(cy + half)))
-        view = img.crop(rect).resize((336, 336), Image.LANCZOS)
-        assets = {**ref, "tile-view": {"type": "image", "format": "png", "data_base64": b64(view)}}
-        r = ask({"view": "tile-view"}, questions(False), assets, key)
-        return {**row, "crop": rect, "verify_p": r["answers"]["has_logo"]["noul"],
-                "verify_tokens": r["usage"]["input_tokens"]}
+        base = img.crop(rect).resize((336, 336), Image.LANCZOS)
+        ps, spent = [], 0
+        for angle in tta:
+            assets = {**ref, "tile-view": {"type": "image", "format": "png", "data_base64": b64(base.rotate(angle))}}
+            r = ask({"view": "tile-view"}, questions(False), assets, key)
+            spent += r["usage"]["input_tokens"]
+            ps.append(r["answers"]["has_logo"]["noul"])
+        return {**row, "crop": rect, "verify_p": max(ps), "verify_tokens": spent}
 
     with ThreadPoolExecutor(TOP_K) as pool:
         for row in pool.map(verify, ranked[:TOP_K]):
@@ -155,7 +178,7 @@ def main(image_path: str, logo_path: str) -> None:
     key = os.environ.get("TYPESAFE_API_KEY") or sys.exit("TYPESAFE_API_KEY is not set")
     img = Image.open(image_path).convert("RGB")
     ref = {"ref-logo": {"type": "image", "format": "png", "data_base64": b64(reference(logo_path))}}
-    trace = find(img, ref, key)
+    trace = find(img, ref, key, tta=(0, 180) if "--tta" in sys.argv else (0,))
     best = trace["best"]
 
     # 3. Draw and report.
@@ -173,4 +196,5 @@ def main(image_path: str, logo_path: str) -> None:
     print(f"{trace['input_tokens']} input tokens, ${trace['cost_usd']:.4f}, {trace['seconds']} s -> found.png, found-zoom.png, trace.json")
 
 if __name__ == "__main__":
-    main(*(sys.argv[1:3] if len(sys.argv) >= 3 else ("challenge.jpg", "favicon.png")))
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    main(*(args[:2] if len(args) >= 2 else ("challenge.jpg", "favicon.png")))

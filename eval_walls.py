@@ -47,8 +47,11 @@ def make_walls(base: Image.Image, n_pos: int = 20, n_neg: int = 5):
     return walls
 
 
+TTA = (0, 180) if "--tta" in sys.argv else (0,)
+
+
 def run_one(wall, ref, key):
-    trace = hunt.find(wall["img"], ref, key, log=lambda *_: None)
+    trace = hunt.find(wall["img"], ref, key, log=lambda *_: None, tta=TTA)
     l, t, r, b = trace["best"]["box"]
     cx, cy = (l + r) / 2, (t + b) / 2
     dist = None if wall["truth"] is None else ((cx - wall["truth"][0]) ** 2 + (cy - wall["truth"][1]) ** 2) ** 0.5
@@ -88,9 +91,10 @@ def main():
         rows = list(pool.map(lambda w: run_one(w, ref, key), walls))
     for r in rows:
         print(r["id"], r["angle"], "dist", r["dist"], "verify", round(r["verify_p"], 2))
-    json.dump(rows, open(OUT / "results.json", "w"), indent=1)
+    tag = "-tta" if TTA != (0,) else ""
+    json.dump(rows, open(OUT / f"results{tag}.json", "w"), indent=1)
     summary = summarize(rows)
-    (OUT / "summary.md").write_text(summary)
+    (OUT / f"summary{tag}.md").write_text(summary)
     print(summary)
 
 
