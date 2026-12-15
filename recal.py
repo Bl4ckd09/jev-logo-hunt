@@ -151,5 +151,38 @@ def self_test():
     print("self-test ok")
 
 
+def tta_analysis():
+    """Does the one-view fix carry over to --tta scores, and how good is a TTA-specific fix?
+    No API calls: reads calib/results.json (one view) and calib/tta/results.json (two views)."""
+    one = fit(load(OUT / "results.json"))
+    raw = json.load(open(OUT / "tta" / "results.json"))
+    halves = [raw[0::2], raw[1::2]]                       # 2-fold split by wall
+    lines = ["# Calibrating --tta scores", "",
+             f"{len(raw)} walls, each tile and close-up asked as-is and turned 180 degrees (higher answer kept).", "",
+             "| stage | answers | ECE raw | ECE with one-view map | ECE with TTA map (2-fold CV) | Brier raw | Brier TTA map (CV) |",
+             "|---|---|---|---|---|---|---|"]
+    for stage, key in (("tile", "screen"), ("close-up", "verify")):
+        pairs = [tuple(x) for w in raw for x in w[key]]
+        moved = [(apply_isotonic(one[stage]["isotonic"], p), y) for p, y in pairs]
+        cv = []
+        for k in (0, 1):
+            train = [tuple(x) for w in halves[1 - k] for x in w[key]]
+            test = [tuple(x) for w in halves[k] for x in w[key]]
+            m = fit_isotonic(train)
+            cv += [(apply_isotonic(m, p), y) for p, y in test]
+        r, m1, c = scores(pairs), scores(moved), scores(cv)
+        lines.append(f"| {stage} | {len(pairs)} | {r['ece']} | {m1['ece']} | {c['ece']} | {r['brier']} | {c['brier']} |")
+    full = {st: fit_isotonic([tuple(x) for w in raw for x in w[k]]) for st, k in (("tile", "screen"), ("close-up", "verify"))}
+    json.dump({st: [[round(e, 3), round(v, 3)] for e, v in zip(*m)] for st, m in full.items()},
+              open(OUT / "tta" / "recal-tta.json", "w"), indent=1)
+    (OUT / "tta" / "recal.md").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
 if __name__ == "__main__":
-    self_test() if "--self-test" in sys.argv else main()
+    if "--self-test" in sys.argv:
+        self_test()
+    elif "--tta-analysis" in sys.argv:
+        tta_analysis()
+    else:
+        main()

@@ -8,7 +8,7 @@ Find the TypeSafe logo in a wall of ~1,500 pink icons using only Jev, then test 
 
 1. **Jev finds the logo on the challenge image** at (1187, 615) in about 6 s for under 1 cent, and two runs agree.
 2. **Jev's image yes/no answers rank well, but the scale is shifted.** Over 1,840 labelled answers, everything Jev scored below 0.7 held the logo 0 to 6% of the time. Everything scored 0.7 to 0.8 held it 70% of the time, and 0.8 and up held it every time.
-3. **An 8-step correction fixes the scale on new data.** Fitted on 40 walls and tested on 20 others, it cut the tile calibration error from 0.437 to 0.010.
+3. **An 8-step correction fixes the scale on new data.** Fitted on 40 walls and tested on 20 others, it cut the tile calibration error from 0.437 to 0.010. The same map also corrects the two-view `--tta` scores (0.491 to 0.017).
 4. **My first eval was inflated by my own editing artifact.** I pasted test logos inside a small black square. On walls without that square, upright hits fell from 9-10 out of 10 to 6 out of 10.
 5. **Upside-down logos were the blind spot, and asking twice fixes it.** Plain search found 0 of 5 logos turned 180 degrees. Asking about every tile as-is and turned 180 degrees found 5 of 5, for twice the calls.
 
@@ -81,6 +81,17 @@ The curve is a step, not a diagonal. As a ranking it is useful: a tile holding t
 | close-up Noul | 120 | 0.327 | 0.054 | 0.077 | 0.217 | 0.094 |
 
 The map is in `calib/recal.json`. It belongs to this task and this model version, so refit it before using it elsewhere.
+
+### With `--tta`
+
+`calib.py --tta` repeats the check on 40 walls with every tile and close-up asked twice (as-is and turned 180 degrees, higher answer kept). `recal.py --tta-analysis` then scores both fixes without new API calls.
+
+| `--tta` scores | answers | AUC | ECE raw | ECE with the one-view map | ECE with a TTA map (2-fold CV) |
+|---|---|---|---|---|---|
+| tile Noul | 1,600 | 0.99 | 0.491 | 0.017 | 0.005 |
+| close-up Noul | 240 | | 0.369 | 0.026 | 0.056 |
+
+Asking twice ranks better (tile AUC 0.94 to 0.99), and the raw scale drifts further. The one-view map still corrects it, so one map serves both modes. Cost $0.67.
 
 ## Files
 

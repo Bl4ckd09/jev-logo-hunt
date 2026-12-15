@@ -23,7 +23,8 @@ from eval_walls import LOGO_BOX
 
 SEED = 11            # different walls from eval_walls.py
 N_POS, N_NEG = 30, 10
-OUT = Path("calib")
+TTA = (0, 180) if "--tta" in sys.argv else (0,)
+OUT = Path("calib/tta") if TTA != (0,) else Path("calib")
 
 
 def blob(img: Image.Image, seeds, thresh: int = 60) -> set:
@@ -150,10 +151,10 @@ def main():
     key = os.environ.get("TYPESAFE_API_KEY") or sys.exit("TYPESAFE_API_KEY is not set")
     ref = {"ref-logo": {"type": "image", "format": "png", "data_base64": hunt.b64(hunt.reference("favicon.png"))}}
     ws = walls()
-    OUT.mkdir(exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
 
     def run(w):
-        t = hunt.find(w["img"], ref, key, log=lambda *_: None)
+        t = hunt.find(w["img"], ref, key, log=lambda *_: None, tta=TTA)
         s, v = label_rows(t, w["truth"])
         return {"id": w["id"], "angle": w["angle"], "screen": s, "verify": v, "cost": t["cost_usd"]}
 
