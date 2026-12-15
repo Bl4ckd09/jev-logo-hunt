@@ -8,7 +8,7 @@ Find the TypeSafe logo in a wall of ~1,500 pink icons using only Jev, then test 
 
 1. **Jev finds the logo on the challenge image** at (1187, 615) in about 6 s for under 1 cent, and two runs agree.
 2. **Jev's image yes/no answers rank well, but the scale is shifted.** Over 1,840 labelled answers, everything Jev scored below 0.7 held the logo 0 to 6% of the time. Everything scored 0.7 to 0.8 held it 70% of the time, and 0.8 and up held it every time.
-3. **An 8-step correction fixes the scale on new data.** Fitted on 40 walls and tested on 20 others, it cut the tile calibration error from 0.437 to 0.010. The same map also corrects the two-view `--tta` scores (0.491 to 0.017).
+3. **An 8-step correction beats a constant guess on new data.** Fitted on 40 walls and tested on 20 others, it cut the tile Brier score from 0.035 for always guessing the base rate to 0.024 (-32%), and the close-up score from 0.144 to 0.094 (-35%). Raw Jev tile scores do worse than that constant guess (0.226). Only 29 of 800 holdout tiles hold the logo, and every wall comes from the same base image.
 4. **My first eval was inflated by my own editing artifact.** I pasted test logos inside a small black square. On walls without that square, upright hits fell from 9-10 out of 10 to 6 out of 10.
 5. **Upside-down logos were the blind spot, and asking twice fixes it.** Plain search found 0 of 5 logos turned 180 degrees. Asking about every tile as-is and turned 180 degrees found 5 of 5, for twice the calls.
 
@@ -75,23 +75,34 @@ The curve is a step, not a diagonal. As a ranking it is useful: a tile holding t
 
 `recal.py` learns a map from Jev's p to the real rate on those 40 walls, then scores it on 20 walls it never saw (seed 23, 15 with the logo, 5 without). Isotonic regression gives 8 steps for tiles, for example p up to 0.48 maps to 0% and p from 0.71 to 0.84 maps to 100%. Logistic scaling needs only 2 numbers.
 
-| holdout, 20 new walls | answers | ECE raw | ECE isotonic | ECE logistic | Brier raw | Brier isotonic |
+The yardstick is a constant guess: always answer the base rate (3.6% for tiles, 17.5% for close-ups). That guess already gets a calibration error (ECE) of about 0, so a low ECE alone does not show the map helps. The Brier score (mean squared error of the probability, lower is better) does.
+
+| holdout, 20 new walls (seed 23) | answers | logo there | Brier constant guess | Brier raw Jev | Brier with map | map vs constant |
 |---|---|---|---|---|---|---|
-| tile Noul | 800 | 0.437 | 0.010 | 0.014 | 0.226 | 0.024 |
-| close-up Noul | 120 | 0.327 | 0.054 | 0.077 | 0.217 | 0.094 |
+| tile Noul | 800 | 29 | 0.035 | 0.226 | 0.024 | -32% |
+| close-up Noul | 120 | 21 | 0.144 | 0.217 | 0.094 | -35% |
+
+- **Raw Jev tile scores are worse than the constant guess** (Brier 0.226 vs 0.035). They rank well but cannot be read as probabilities.
+- **The map beats the constant guess by about a third** on both stages.
+- **The gain rests on few points.** Only 29 of 800 tiles and 21 of 120 close-ups hold the logo. The top tile step (p 0.71 to 0.84 maps to 100%) was fitted on 29 answers and catches 11 holdout tiles, 9 of them with the logo.
+- **Every wall comes from one base image**, the challenge with the logo moved, so this says nothing yet about other images.
+
+The constant uses the holdout's own base rate. Using the fit walls' rate (3.75% and 17.9%) gives the same Brier to three decimals. For reference, ECE on the holdout is 0.437 raw and 0.010 with the map for tiles (0.014 logistic), and 0.327 raw and 0.054 with the map for close-ups (0.077 logistic).
 
 The map is in `calib/recal.json`. It belongs to this task and this model version, so refit it before using it elsewhere.
 
 ### With `--tta`
 
-`calib.py --tta` repeats the check on 40 walls with every tile and close-up asked twice (as-is and turned 180 degrees, higher answer kept). `recal.py --tta-analysis` then scores both fixes without new API calls.
+`calib.py --tta` repeats the check with every tile and close-up asked twice (as-is and turned 180 degrees, higher answer kept). It uses the same 40 seed-11 walls the map was fitted on, so the table below is **in-sample**. `recal.py --tta-analysis` scores it without new API calls.
 
-| `--tta` scores | answers | AUC | ECE raw | ECE with the one-view map | ECE with a TTA map (2-fold CV) |
-|---|---|---|---|---|---|
-| tile Noul | 1,600 | 0.99 | 0.491 | 0.017 | 0.005 |
-| close-up Noul | 240 | | 0.369 | 0.026 | 0.056 |
+| `--tta` scores, seed 11 (in-sample) | answers | logo there | AUC | Brier constant guess | Brier raw | Brier one-view map | ECE raw | ECE one-view map | ECE TTA map (2-fold CV) |
+|---|---|---|---|---|---|---|---|---|---|
+| tile Noul | 1,600 | 60 | 0.99 | 0.036 | 0.269 | 0.009 | 0.491 | 0.017 | 0.005 |
+| close-up Noul | 240 | 58 | | 0.183 | 0.221 | 0.045 | 0.369 | 0.026 | 0.056 |
 
-Asking twice ranks better (tile AUC 0.94 to 0.99), and the raw scale drifts further. The one-view map still corrects it, so one map serves both modes. Cost $0.67.
+Asking twice ranks better (tile AUC 0.94 to 0.99), and the raw scale drifts further. The one-view map moves it the right way on these walls, but that is not yet a test on new walls. Cost $0.67.
+
+`recal.py --tta-holdout` runs that test: 10 walls the map never saw (seed 31, 8 with the logo, 2 without, about $0.17), scored against the constant guess. It has not been run yet.
 
 ## Files
 
@@ -101,7 +112,7 @@ Asking twice ranks better (tile AUC 0.94 to 0.99), and the raw scale drifts furt
 | `eval_walls.py` | 25-wall eval, `--tta`, `--self-test` without API calls | $0.21, or $0.42 with `--tta` |
 | `calib.py` | reliability check on 40 walls, `--self-test` | $0.33 |
 | `camo.py` | hide the logo until Jev misses 3 runs in a row | $0.03 to $0.25 |
-| `recal.py` | fit the p correction, `--fit-only` without API calls, `--self-test` | $0.17 for the holdout |
+| `recal.py` | fit the p correction, `--fit-only` without API calls, `--tta-holdout` for 10 unseen `--tta` walls, `--self-test` | $0.17 for the holdout, about $0.17 for `--tta-holdout` |
 
 Older results are kept: `eval/summary-v1-upright-ref.md`, `eval/summary-v2-rotated-ref-boxseam.md`, `calib/v1-boxseam/`, `camo/v1-boxseam/`.
 

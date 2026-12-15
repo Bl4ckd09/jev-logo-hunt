@@ -179,9 +179,51 @@ def tta_analysis():
     print("\n".join(lines))
 
 
+def brier_table(pairs, model):
+    base = sum(y for _, y in pairs) / len(pairs)
+    raw, const = calib.reliability(pairs), calib.reliability([(base, y) for _, y in pairs])
+    mapped = calib.reliability([(apply_isotonic(model, p), y) for p, y in pairs])
+    return {"n": len(pairs), "positives": sum(y for _, y in pairs), "brier_raw": round(raw[2], 4),
+            "brier_constant": round(const[2], 4), "brier_map": round(mapped[2], 4),
+            "ece_raw": round(raw[1], 3), "ece_map": round(mapped[1], 3)}
+
+
+def tta_holdout(seed=31, n_pos=8, n_neg=2):
+    """--tta on walls the map never saw. Scored with Brier against a constant base-rate guess,
+    because a constant guess also gets ECE 0."""
+    key = os.environ.get("TYPESAFE_API_KEY") or sys.exit("TYPESAFE_API_KEY is not set")
+    one = fit(load(OUT / "results.json"))
+    ref = {"ref-logo": {"type": "image", "format": "png", "data_base64": hunt.b64(hunt.reference("favicon.png"))}}
+    res = []
+    for w in calib.walls(seed, n_pos, n_neg):          # one wall at a time: stop cleanly if credit runs out
+        try:
+            t = hunt.find(w["img"], ref, key, log=lambda *_: None, tta=(0, 180))
+        except Exception as err:                        # noqa: BLE001
+            print(f"{w['id']}: stopped ({str(err)[:80]})")
+            break
+        s_, v_ = calib.label_rows(t, w["truth"])
+        res.append({"id": w["id"], "screen": s_, "verify": v_, "cost": t["cost_usd"]})
+        json.dump(res, open(OUT / "tta" / f"holdout-seed{seed}.json", "w"))   # keep partial results
+        print(w["id"], "done", f"${t['cost_usd']:.4f}")
+    json.dump(res, open(OUT / "tta" / f"holdout-seed{seed}.json", "w"))
+    if not res:
+        sys.exit("no walls finished")
+    lines = [f"# --tta holdout: {len(res)} of {n_pos + n_neg} unseen walls finished (seed {seed}), one-view map applied", "",
+             "| stage | answers | positives | Brier raw | Brier constant guess | Brier map | ECE raw | ECE map |",
+             "|---|---|---|---|---|---|---|---|"]
+    for st, k in (("tile", "screen"), ("close-up", "verify")):
+        b = brier_table([tuple(x) for w in res for x in w[k]], one[st]["isotonic"])
+        lines.append(f"| {st} | {b['n']} | {b['positives']} | {b['brier_raw']} | {b['brier_constant']} | {b['brier_map']} | {b['ece_raw']} | {b['ece_map']} |")
+    lines.append(f"\nCost ${sum(r['cost'] for r in res):.3f}.")
+    (OUT / "tta" / "holdout.md").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
         self_test()
+    elif "--tta-holdout" in sys.argv:
+        tta_holdout()
     elif "--tta-analysis" in sys.argv:
         tta_analysis()
     else:
