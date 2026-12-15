@@ -100,9 +100,16 @@ The map is in `calib/recal.json`. It belongs to this task and this model version
 | tile Noul | 1,600 | 60 | 0.99 | 0.036 | 0.269 | 0.009 | 0.491 | 0.017 | 0.005 |
 | close-up Noul | 240 | 58 | | 0.183 | 0.221 | 0.045 | 0.369 | 0.026 | 0.056 |
 
-Asking twice ranks better (tile AUC 0.94 to 0.99), and the raw scale drifts further. The one-view map moves it the right way on these walls, but that is not yet a test on new walls. Cost $0.67.
+Asking twice ranks better (tile AUC 0.94 to 0.99), and the raw scale drifts further. The one-view map moves it the right way on these walls, but on its own that is not a test on new walls. Cost $0.67.
 
-`recal.py --tta-holdout` runs that test: 10 walls the map never saw (seed 31, 8 with the logo, 2 without, about $0.17), scored against the constant guess. It has not been run yet.
+`recal.py --tta-holdout` runs that test on 10 walls the map never saw (seed 31, 8 with the logo, 2 without). All 10 finished, for $0.17.
+
+| `--tta` scores, seed 31 (unseen walls) | answers | logo there | Brier constant guess | Brier raw | Brier one-view map | map vs constant |
+|---|---|---|---|---|---|---|
+| tile Noul | 400 | 15 | 0.036 | 0.269 | 0.008 | -78% |
+| close-up Noul | 60 | 13 | 0.170 | 0.228 | 0.054 | -68% |
+
+On new walls the one-view map still beats the constant guess, by more than on the one-view holdout, and raw `--tta` scores are again far worse than the constant. It is still only 15 tiles and 13 close-ups with the logo, all from the same base image. Results are in `calib/tta/holdout-seed31.json` and `calib/tta/holdout.md`.
 
 ## Files
 
