@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageOps
 
 ENDPOINT = "https://api.typesafe.ai/v1/systemone"
 MODEL = "jev-latest"
@@ -46,13 +46,17 @@ def reference(logo_path: str) -> Image.Image:
     logo = Image.new("RGB", rgba.size, (0, 0, 0))
     logo.paste(rgba, mask=rgba)                                      # transparent corners -> black
     gray = ImageOps.grayscale(logo)
-    strokes = gray.point(lambda v: 255 if v < 80 else 0)            # dark strokes -> mask
+    dark = gray.point(lambda v: 255 if v < 80 else 0)               # dark strokes -> mask
+    inside = rgba.getchannel("A").point(lambda v: 255 if v > 128 else 0)
+    strokes = ImageChops.multiply(dark, inside)                      # ignore the transparent corners
     styled = Image.new("RGB", logo.size, (0, 0, 0))
     styled.paste((255, 20, 140), mask=strokes)
-    both = Image.new("RGB", (620, 300), (0, 0, 0))
-    both.paste(logo, (0, 0))
-    both.paste(styled, (320, 0))
-    return both
+    # Original + pink outline at 0/90/180/270 deg: icons in the wall may be rotated.
+    panels = [logo] + [styled.rotate(a) for a in (0, 90, 180, 270)]
+    sheet = Image.new("RGB", (len(panels) * 310 - 10, 300), (0, 0, 0))   # 1540 px, under the 1568 limit
+    for i, panel in enumerate(panels):
+        sheet.paste(panel, (i * 310, 0))
+    return sheet
 
 
 def ask(state: dict, questions: dict, assets: dict, key: str) -> dict:
@@ -77,15 +81,17 @@ def questions(with_box: bool) -> dict:
     q = {"has_logo": {
         "type": "noul",
         "instructions": "Does `view` contain the logo shown in this reference picture: ref-logo ? "
-                        "The reference shows the same mark twice: original colours, and as pink "
-                        "outlines on black like the icons in `view`. Match the shape (two "
-                        "interlocking hexagon outlines forming an S), not the colour.",
-        "criteria": {"true": "One icon in `view` has the same interlocking-hexagon S outline.",
+                        "The reference shows one mark five times: in original colours, then as pink "
+                        "outlines on black like the icons in `view`, turned 0, 90, 180 and 270 degrees. "
+                        "Match the shape (two interlocking hexagon outlines forming an S) at any "
+                        "of those rotations, not the colour.",
+        "criteria": {"true": "One icon in `view` has the same interlocking-hexagon S outline, "
+                             "upright or rotated.",
                      "false": "Every icon in `view` is a different shape (rings, blobs, flowers, "
                               "other hexagons)."}}}
     if with_box:
         q["where"] = {"type": "box",
-                      "instructions": "the single icon in `view` that best matches the logo in ref-logo"}
+                      "instructions": "the single icon in `view` that best matches the logo in ref-logo, at any rotation"}
     return q
 
 
